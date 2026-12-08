@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { supabase } from "@/lib/supabaseClient";
+import { useNeonDataApi, listEntities } from "@/lib/dataApi";
 import { Button } from "@/components/ui/button";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import AdminUserModal from "@/components/admin/AdminUserModal";
@@ -14,17 +15,30 @@ export default function AdminUsers() {
   const [editing, setEditing] = useState(null);
 
   const load = async () => {
-    if (!supabase) return;
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id,email,full_name,role,created_at")
-      .eq("role", "admin")
-      .order("created_at", { ascending: false });
-    if (error) {
-      toast({ title: "Não foi possível carregar os usuários", description: error.message, variant: "destructive" });
-      return;
+    try {
+      if (useNeonDataApi) {
+        const data = await listEntities("profiles", { match: { role: "admin" }, sort: "-created_at" });
+        setAdmins(data || []);
+        return;
+      }
+      if (!supabase) return;
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id,email,full_name,role,created_at")
+        .eq("role", "admin")
+        .order("created_at", { ascending: false });
+      if (error) {
+        toast({ title: "Não foi possível carregar os usuários", description: error.message, variant: "destructive" });
+        return;
+      }
+      setAdmins(data || []);
+    } catch (error) {
+      toast({
+        title: "Não foi possível carregar os usuários",
+        description: error.message,
+        variant: "destructive",
+      });
     }
-    setAdmins(data || []);
   };
 
   useEffect(() => {

@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/use-toast";
-import { isSupabaseConfigured, supabase } from "@/lib/supabaseClient";
+import { base44 } from "@/api/base44Client";
 import { generatorsByPower } from "@/lib/equipmentList";
 import { COMPANY_EMAILS, COMPANY_PHONES } from "@/lib/company";
 import { waLinkTo } from "@/lib/whatsapp";
@@ -56,10 +56,7 @@ export default function Quote() {
     setSending(true);
     setFormError("");
     try {
-      if (!isSupabaseConfigured || !supabase) {
-        throw new Error("Serviço de orçamento indisponível no momento.");
-      }
-      const { error } = await supabase.from("quote_requests").insert({
+      await base44.entities.QuoteRequest.create({
         name: form.name.trim(),
         company_name: form.company_name.trim() || null,
         document: form.document.trim() || null,
@@ -69,7 +66,6 @@ export default function Quote() {
         message: form.message.trim(),
         status: "nova",
       });
-      if (error) throw error;
       toast({ title: "Solicitação enviada", description: "Em breve a equipe comercial retorna o contato." });
       setForm({ ...emptyForm });
     } catch (error) {
