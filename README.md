@@ -45,6 +45,28 @@ npm run dev
 
 Open the local URL printed by Vite.
 
+## Neon data API (migration path B — phase 1)
+
+Entity CRUD can run against **Neon Postgres** through a small Express API while **Auth / Storage / Edge Functions** stay on Supabase.
+
+1. Copy `.env.example` to `.env.local` (and/or `.env` for the server).
+2. Set `DATABASE_URL` to your Neon connection string.
+3. Keep `VITE_SUPABASE_*` (and matching `SUPABASE_*`) for login.
+4. Set `VITE_USE_NEON_API=true`.
+5. Run API + frontend:
+
+```bash
+npm run dev:full
+```
+
+Health check: `GET http://localhost:3001/api/health`
+
+Periodic Supabase → Neon backup (only while Neon is still a mirror, not the live write target):
+
+```bash
+SUPABASE_DATABASE_URL='...' DATABASE_URL='...' npm run sync:neon
+```
+
 ## Use The Hosted Backend
 
 For frontend-only development, create or update `.env.local` in the project root:

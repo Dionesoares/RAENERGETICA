@@ -1,5 +1,12 @@
 import { isSupabaseConfigured, supabase } from "@/lib/supabaseClient";
 import { mapAuthError } from "@/lib/authErrors";
+import {
+  useNeonDataApi,
+  listEntities,
+  createEntity,
+  updateEntity,
+  deleteEntity,
+} from "@/lib/dataApi";
 
 const TABLES = {
   Client: "clients",
@@ -108,6 +115,14 @@ function cleanEntityPayload(table, payload) {
 function entityApi(table) {
   return {
     async list(sort) {
+      if (useNeonDataApi) {
+        try {
+          return (await listEntities(table, { sort })).map(mapRow);
+        } catch (error) {
+          console.error(`[${table}.list]`, error);
+          return [];
+        }
+      }
       if (!isSupabaseConfigured) return [];
       let query = applySort(supabase.from(table).select("*"), sort);
       const { data, error } = await query;
@@ -118,6 +133,14 @@ function entityApi(table) {
       return (data || []).map(mapRow);
     },
     async filter(match = {}, sort) {
+      if (useNeonDataApi) {
+        try {
+          return (await listEntities(table, { match, sort })).map(mapRow);
+        } catch (error) {
+          console.error(`[${table}.filter]`, error);
+          return [];
+        }
+      }
       if (!isSupabaseConfigured) return [];
       let query = supabase.from(table).select("*");
       for (const [key, value] of Object.entries(match)) {
@@ -136,20 +159,30 @@ function entityApi(table) {
       return (data || []).map(mapRow);
     },
     async create(payload) {
-      const client = requireSupabase();
       const body = cleanEntityPayload(table, payload);
+      if (useNeonDataApi) {
+        return mapRow(await createEntity(table, body));
+      }
+      const client = requireSupabase();
       const { data, error } = await client.from(table).insert(body).select().single();
       if (error) throw error;
       return mapRow(data);
     },
     async update(id, payload) {
-      const client = requireSupabase();
       const body = cleanEntityPayload(table, payload);
+      if (useNeonDataApi) {
+        return mapRow(await updateEntity(table, id, body));
+      }
+      const client = requireSupabase();
       const { data, error } = await client.from(table).update(body).eq("id", id).select().single();
       if (error) throw error;
       return mapRow(data);
     },
     async delete(id) {
+      if (useNeonDataApi) {
+        await deleteEntity(table, id);
+        return;
+      }
       const client = requireSupabase();
       const { error } = await client.from(table).delete().eq("id", id);
       if (error) throw error;
