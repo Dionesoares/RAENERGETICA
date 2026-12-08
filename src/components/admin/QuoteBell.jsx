@@ -4,6 +4,7 @@ import { Bell } from "lucide-react";
 import { format } from "date-fns";
 import { base44 } from "@/api/base44Client";
 import { supabase } from "@/lib/supabaseClient";
+import { useNeonDataApi, subscribeQuoteRequests } from "@/lib/dataApi";
 
 export default function QuoteBell() {
   const [requests, setRequests] = useState([]);
@@ -17,6 +18,17 @@ export default function QuoteBell() {
   useEffect(() => {
     load();
     const interval = setInterval(load, 20000);
+
+    if (useNeonDataApi) {
+      const unsubscribe = subscribeQuoteRequests(() => {
+        load();
+      });
+      return () => {
+        clearInterval(interval);
+        unsubscribe();
+      };
+    }
+
     if (!supabase) return () => clearInterval(interval);
 
     const channel = supabase

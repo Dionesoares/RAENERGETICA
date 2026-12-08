@@ -1,6 +1,8 @@
 import React, { createContext, useState, useContext, useEffect, useCallback } from "react";
 import { base44 } from "@/api/base44Client";
 import { isSupabaseConfigured, supabase } from "@/lib/supabaseClient";
+import { useNeonDataApi } from "@/lib/dataApi";
+import { authClient } from "@/lib/neonAuth";
 
 const AuthContext = createContext();
 
@@ -30,8 +32,8 @@ export const AuthProvider = ({ children }) => {
     public_settings: {},
   });
 
-  const applySession = useCallback(async (session) => {
-    if (!session) {
+  const applySession = useCallback(async (hasSession) => {
+    if (!hasSession) {
       setUser(null);
       setIsAuthenticated(false);
       setAuthError(null);
@@ -53,6 +55,11 @@ export const AuthProvider = ({ children }) => {
   const checkUserAuth = useCallback(async () => {
     setIsLoadingAuth(true);
     try {
+      if (useNeonDataApi) {
+        const result = await withTimeout(authClient.getSession(), 8000, { data: null });
+        const hasSession = Boolean(result?.data?.session && result?.data?.user);
+        return await applySession(hasSession);
+      }
       if (!isSupabaseConfigured) {
         setUser(null);
         setIsAuthenticated(false);
@@ -60,7 +67,7 @@ export const AuthProvider = ({ children }) => {
       }
       const result = await withTimeout(supabase.auth.getSession(), 8000, { data: { session: null } });
       const session = result?.data?.session || null;
-      return await applySession(session);
+      return await applySession(Boolean(session));
     } finally {
       setIsLoadingAuth(false);
       setAuthChecked(true);
@@ -69,12 +76,23 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     checkUserAuth();
+
+    if (useNeonDataApi) {
+      const interval = setInterval(() => {
+        authClient.getSession().then((result) => {
+          const hasSession = Boolean(result?.data?.session && result?.data?.user);
+          applySession(hasSession);
+        });
+      }, 30000);
+      return () => clearInterval(interval);
+    }
+
     if (!isSupabaseConfigured) return undefined;
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      applySession(session);
+      applySession(Boolean(session));
       setAuthChecked(true);
       setIsLoadingAuth(false);
     });

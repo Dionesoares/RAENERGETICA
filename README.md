@@ -45,23 +45,37 @@ npm run dev
 
 Open the local URL printed by Vite.
 
-## Neon data API (migration path B — phase 1)
+## Neon backend (migration path B)
 
-Entity CRUD can run against **Neon Postgres** through a small Express API while **Auth / Storage / Edge Functions** stay on Supabase.
+With `VITE_USE_NEON_API=true`, the app uses a local Express API on Neon for:
 
-1. Copy `.env.example` to `.env.local` (and/or `.env` for the server).
-2. Set `DATABASE_URL` to your Neon connection string.
-3. Keep `VITE_SUPABASE_*` (and matching `SUPABASE_*`) for login.
+- **Auth** — Better Auth (email/password; Google optional) stored in Neon
+- **Data** — entity CRUD on Neon Postgres
+- **Storage** — local `uploads/` or Neon/S3 Object Storage via `AWS_*` env
+- **Realtime** — SSE + Postgres `NOTIFY` for `quote_requests`
+
+1. Copy `.env.example` → `.env` (server) and `.env.local` (Vite if needed).
+2. Set `DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL=http://localhost:5173`.
+3. Apply migrations: `psql "$DATABASE_URL" -f server/migrations/001_better_auth_and_realtime.sql`
 4. Set `VITE_USE_NEON_API=true`.
-5. Run API + frontend:
+5. Run:
 
 ```bash
 npm run dev:full
 ```
 
-Health check: `GET http://localhost:3001/api/health`
+Health: `GET http://localhost:3001/api/health`
 
-Periodic Supabase → Neon backup (only while Neon is still a mirror, not the live write target):
+Create the first admin (after API is up) via SQL or the admin-access endpoint once one admin exists. Seed example:
+
+```bash
+# Use the admin UI after creating the first user with Better Auth sign-up,
+# then promote in SQL:
+# update "user" set role = 'admin' where email = 'seu@email.com';
+# update profiles set role = 'admin' where lower(email) = 'seu@email.com';
+```
+
+Optional Supabase → Neon mirror sync (only while Neon is not the live write target):
 
 ```bash
 SUPABASE_DATABASE_URL='...' DATABASE_URL='...' npm run sync:neon

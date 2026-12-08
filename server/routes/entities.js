@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { sql, sqlOne } from "../db.js";
-import { resolveCaller, requireRole } from "../auth.js";
+import { resolveCaller } from "../auth.js";
 import {
   TABLE_NAMES,
   PUBLIC_READ,
@@ -28,10 +28,6 @@ function parseSort(sort) {
   return { column, ascending: !descending };
 }
 
-async function getCaller(req) {
-  return resolveCaller(req.headers.authorization);
-}
-
 function canRead(table, caller) {
   if (PUBLIC_READ.has(table)) return true;
   if (!caller) return false;
@@ -55,7 +51,7 @@ router.get("/:table", async (req, res, next) => {
   try {
     const table = req.params.table;
     assertTable(table);
-    const caller = await getCaller(req);
+    const caller = await resolveCaller(req);
     if (!canRead(table, caller)) {
       throw Object.assign(new Error("Sem permissão"), { status: 401 });
     }
@@ -77,7 +73,6 @@ router.get("/:table", async (req, res, next) => {
       }
     }
 
-    // Technicians only see their own tasks/reports unless admin.
     if (caller?.role === "technician" && table === "tasks") {
       params.push(caller.email);
       where.push(`lower(coalesce(technician_email, '')) = lower($${params.length})`);
@@ -86,9 +81,9 @@ router.get("/:table", async (req, res, next) => {
       params.push(caller.email);
       where.push(`lower(coalesce(technician_email, '')) = lower($${params.length})`);
     }
-    if (caller?.role !== "admin" && table === "profiles") {
+    if (caller?.role !== "admin" && table === "profiles" && caller) {
       params.push(caller.id);
-      where.push(`id = $${params.length}`);
+      where.push(`id::text = $${params.length}`);
     }
 
     let query = `select * from public.${table}`;
@@ -106,7 +101,7 @@ router.post("/:table", async (req, res, next) => {
   try {
     const table = req.params.table;
     assertTable(table);
-    const caller = await getCaller(req);
+    const caller = await resolveCaller(req);
     if (!canWrite(table, caller, "POST")) {
       if (!caller) throw Object.assign(new Error("Não autenticado"), { status: 401 });
       throw Object.assign(new Error("Sem permissão"), { status: 403 });
@@ -134,7 +129,7 @@ router.patch("/:table/:id", async (req, res, next) => {
   try {
     const table = req.params.table;
     assertTable(table);
-    const caller = await getCaller(req);
+    const caller = await resolveCaller(req);
     if (!canWrite(table, caller, "PATCH")) {
       if (!caller) throw Object.assign(new Error("Não autenticado"), { status: 401 });
       throw Object.assign(new Error("Sem permissão"), { status: 403 });
@@ -166,8 +161,11 @@ router.delete("/:table/:id", async (req, res, next) => {
   try {
     const table = req.params.table;
     assertTable(table);
-    const caller = await getCaller(req);
-    requireRole(caller, ["admin"]);
+    const caller = await resolveCaller(req);
+    if (!caller || caller.role !== "admin") {
+      if (!caller) throw Object.assign(new Error("Não autenticado"), { status: 401 });
+      throw Object.assign(new Error("Sem permissão"), { status: 403 });
+    }
 
     const row = await sqlOne(`delete from public.${table} where id = $1 returning id`, [req.params.id]);
     if (!row) {

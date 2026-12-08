@@ -1,4 +1,5 @@
-import { createClient } from "@supabase/supabase-js";
+import { fromNodeHeaders } from "better-auth/node";
+import { auth } from "./betterAuth.js";
 import { sqlOne } from "./db.js";
 
 const FALLBACK_ADMIN_EMAILS = ["dione2010@gmail.com", "prof-dione-soares@hotmail.com"];
@@ -11,38 +12,23 @@ function adminEmails() {
   return new Set([...fromEnv, ...FALLBACK_ADMIN_EMAILS]);
 }
 
-function supabaseAuthClient() {
-  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-  if (!url || !anonKey) return null;
-  return createClient(url, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
-}
-
 /**
- * Resolve the caller from a Supabase access token (bridge while Auth stays on Supabase).
- * @param {string | undefined} authorizationHeader
+ * Resolve caller from Better Auth session cookie / bearer token.
+ * @param {import('express').Request} req
  */
-export async function resolveCaller(authorizationHeader) {
-  const token = String(authorizationHeader || "").replace(/^Bearer\s+/i, "").trim();
-  if (!token) return null;
+export async function resolveCaller(req) {
+  const session = await auth.api.getSession({
+    headers: fromNodeHeaders(req.headers),
+  });
 
-  const client = supabaseAuthClient();
-  if (!client) {
-    throw Object.assign(new Error("Auth bridge não configurado (SUPABASE_URL / SUPABASE_ANON_KEY)."), {
-      status: 500,
-    });
-  }
+  if (!session?.user) return null;
 
-  const {
-    data: { user },
-    error,
-  } = await client.auth.getUser(token);
-  if (error || !user) return null;
-
+  const user = session.user;
   const email = String(user.email || "").trim().toLowerCase();
-  const profile = await sqlOne("select * from public.profiles where id = $1", [user.id]);
+  const profile = await sqlOne("select * from public.profiles where id::text = $1 or lower(email) = lower($2) limit 1", [
+    user.id,
+    email,
+  ]);
   const technician = email
     ? await sqlOne(
         "select id, name, email from public.technicians where lower(email) = lower($1) limit 1",
@@ -51,7 +37,7 @@ export async function resolveCaller(authorizationHeader) {
     : null;
 
   const role =
-    profile?.role === "admin" || adminEmails().has(email)
+    user.role === "admin" || profile?.role === "admin" || adminEmails().has(email)
       ? "admin"
       : technician
         ? "technician"
@@ -62,8 +48,9 @@ export async function resolveCaller(authorizationHeader) {
     email,
     role,
     technician_id: technician?.id || null,
-    full_name: profile?.full_name || technician?.name || user.user_metadata?.full_name || email,
+    full_name: profile?.full_name || technician?.name || user.name || email,
     profile,
+    session,
   };
 }
 
@@ -74,4 +61,24 @@ export function requireRole(caller, roles = ["admin"]) {
   if (!roles.includes(caller.role)) {
     throw Object.assign(new Error("Sem permissão"), { status: 403 });
   }
+}
+
+/**
+ * Ensure public.profiles row exists for a Better Auth user.
+ */
+export async function ensureProfile({ id, email, full_name, role = "user" }) {
+  await sqlOne(
+    `insert into public.profiles (id, email, full_name, role)
+     values ($1::uuid, $2, $3, $4)
+     on conflict (id) do update set
+       email = excluded.email,
+       full_name = coalesce(excluded.full_name, public.profiles.full_name),
+       role = case
+         when excluded.role = 'admin' then 'admin'
+         else public.profiles.role
+       end,
+       updated_at = now()
+     returning *`,
+    [id, email, full_name || email, role],
+  );
 }
